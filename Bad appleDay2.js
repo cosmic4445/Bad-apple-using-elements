@@ -1,4 +1,9 @@
 (() => {
+  let cols, rows, url, media, width, height, count, frame
+  let invert = false, colour = false
+  const tiktok = location.hostname.endsWith('tiktok.com')
+  const picks = tiktok ? 'img' : 'img,svg,button,a,h1,h2,h3,input,label,li,p,span,td'
+  const props = ['color', 'background-color', 'background-image', 'background-size', 'border', 'border-radius', 'font', 'fill', 'stroke', 'text-transform', 'object-fit', 'padding']
   const make = (tag, css, parent) => {
     const el = document.createElement(tag)
     el.style.cssText = css
@@ -6,45 +11,109 @@
     return el
   }
 
-  const root = make('div', 'position:fixed;inset:0;z-index:2147483647;background:#000;display:grid;place-items:center', document.documentElement)
-  const stage = make('div', 'position:relative;isolation:isolate;overflow:hidden', root)
-  const wall = make('canvas', 'position:absolute;inset:0;width:100%;height:100%', stage)
-  const video = make('video', 'position:absolute;inset:0;width:100%;height:100%;mix-blend-mode:screen;pointer-events:none;filter:grayscale(1) contrast(1.4)', stage)
-  const button = make('button', 'position:absolute;padding:12px 20px;font:16px sans-serif;background:#000;color:#fff;border:1px solid #fff;cursor:pointer', root)
-  button.textContent = 'load from github'
-  const ctx = wall.getContext('2d')
-  let url, frame
+  const clear = c => c === 'transparent' || c === 'rgba(0, 0, 0, 0)'
+  let bg = getComputedStyle(document.body).backgroundColor
+  if (clear(bg)) bg = getComputedStyle(document.documentElement).backgroundColor
+  if (clear(bg)) bg = '#fff'
 
-  const fit = () => {
-    if (!video.videoWidth) return
-    const ratio = video.videoWidth / video.videoHeight
-    const width = Math.min(innerWidth, innerHeight * ratio)
-    stage.style.width = width + 'px'
-    stage.style.height = width / ratio + 'px'
-    wall.width = width
-    wall.height = width / ratio
+  const parts = [...document.querySelectorAll(picks)].filter(el => {
+    const r = el.getBoundingClientRect()
+    if (tiktok) return r.width > 60 && r.height > 60
+    return r.width > 8 && r.height > 8 && r.width < 500 && r.height < 300
+  }).slice(0, 250).map(el => {
+    const r = el.getBoundingClientRect()
+    const style = getComputedStyle(el)
+    const copy = el.cloneNode(true)
+    copy.removeAttribute('id')
+    copy.querySelectorAll('[id]').forEach(c => c.tagName !== 'symbol' && c.removeAttribute('id'))
+    props.forEach(p => copy.style.setProperty(p, style.getPropertyValue(p)))
+    if (clear(style.backgroundColor) && !/^(img|svg)$/i.test(el.tagName)) {
+      copy.style.backgroundColor = style.color
+      copy.style.color = bg
+      copy.style.fill = bg
+    }
+    return { copy, w: r.width, h: r.height, color: style.color }
+  })
+
+  if (!parts.length) return console.log('nothing to steal on this page')
+
+  const root = make('div', `position:fixed;inset:0;z-index:2147483647;background:${bg};overflow:hidden`, document.documentElement)
+  const cw = tiktok ? 18 : 20, ch = tiktok ? 32 : 20
+  const stage = make('div', 'position:absolute;left:50%;top:50%', root)
+  const cells = []
+
+  const button = make('button', 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 20px;font:16px sans-serif;background:#000;color:#fff;border:1px solid #fff;cursor:pointer', root)
+  button.textContent = 'pick a video or image'
+
+  const video = make('video')
+  const ctx = make('canvas').getContext('2d', { willReadFrequently: true })
+  const tint = make('canvas', 'position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;mix-blend-mode:multiply')
+  const paint = tint.getContext('2d')
+
+  const build = () => {
+    const ratio = width / height
+    stage.replaceChildren()
+    cells.length = 0
+    cols = Math.max(1, Math.round(Math.sqrt(count * ratio * ch / cw)))
+    rows = Math.max(1, Math.round(cols * cw / (ratio * ch)))
+    ctx.canvas.width = cols
+    ctx.canvas.height = rows
+    tint.width = cols
+    tint.height = rows
+    stage.style.width = cols * cw + 'px'
+    stage.style.height = rows * ch + 'px'
+    for (let i = 0; i < cols * rows; i++) {
+      const part = parts[Math.random() * parts.length | 0]
+      const cell = make('div', `position:absolute;left:${i % cols * cw}px;top:${(i / cols | 0) * ch}px;width:${cw + 1}px;height:${ch + 1}px;overflow:hidden;visibility:hidden;background:${part.color}`, stage)
+      const copy = part.copy.cloneNode(true)
+      Object.assign(copy.style, {
+        display: 'block', position: 'absolute', left: '0', top: '0', margin: '0',
+        boxSizing: 'border-box', overflow: 'hidden', maxWidth: 'none', maxHeight: 'none',
+        minWidth: '0', minHeight: '0', width: part.w + 'px', height: part.h + 'px',
+        transformOrigin: '0 0', transform: `scale(${cw / part.w},${ch / part.h})`
+      })
+      cell.append(copy)
+      cells.push(cell)
+    }
+    stage.append(tint)
+    fit()
+    render()
   }
 
-  const draw = () => {
-    const clips = [...document.querySelectorAll('video')].filter(v => v !== video && v.readyState > 1)
-    clips.forEach(v => {
-      v.muted = true
-      if (v.paused) v.play().catch(() => {})
-    })
-    const sources = [...clips, ...[...document.images].filter(i => i.complete && i.naturalWidth > 100 && i.naturalHeight > 100)]
-    ctx.clearRect(0, 0, wall.width, wall.height)
-    if (sources.length) {
-      const cols = Math.max(4, Math.ceil(Math.sqrt(sources.length * wall.width / wall.height * 16 / 9)))
-      const w = wall.width / cols, h = w * 16 / 9
-      for (let i = 0; i < cols * Math.ceil(wall.height / h); i++) {
-        const source = sources[i % sources.length]
-        const sw = source.videoWidth || source.naturalWidth
-        const sh = source.videoHeight || source.naturalHeight
-        const scale = Math.max(w / sw, h / sh)
-        ctx.drawImage(source, (sw - w / scale) / 2, (sh - h / scale) / 2, w / scale, h / scale, i % cols * w, Math.floor(i / cols) * h, w - 1, h - 1)
-      }
+  const fit = () => {
+    const scale = Math.min(innerWidth / (cols * cw), innerHeight / (rows * ch))
+    stage.style.transform = `translate(-50%,-50%) scale(${scale})`
+  }
+
+  const render = () => {
+    const all = colour || media !== video
+    tint.style.display = all ? 'block' : 'none'
+    if (all) {
+      paint.clearRect(0, 0, cols, rows)
+      paint.drawImage(media, 0, 0, cols, rows)
     }
-    frame = requestAnimationFrame(draw)
+    let data
+    if (!all) {
+      ctx.drawImage(media, 0, 0, cols, rows)
+      data = ctx.getImageData(0, 0, cols, rows).data
+    }
+    cells.forEach((cell, i) => {
+      const show = all || (data[i * 4] < 128) !== invert ? 'visible' : 'hidden'
+      if (cell.style.visibility !== show) cell.style.visibility = show
+    })
+  }
+
+  const loop = () => {
+    if (cells.length) render()
+    frame = requestAnimationFrame(loop)
+  }
+
+  const load = (source, w, h, total) => {
+    media = source
+    width = w
+    height = h
+    count = total
+    build()
   }
 
   const stop = () => {
@@ -56,59 +125,68 @@
     removeEventListener('resize', fit)
   }
 
+  const resize = factor => {
+    count = Math.min(6000, Math.max(300, Math.round(count * factor)))
+    build()
+  }
+
   const controls = {
     ' ': () => video.paused ? video.play() : video.pause(),
     arrowleft: () => video.currentTime -= 5,
     arrowright: () => video.currentTime += 5,
     m: () => video.muted = !video.muted,
-    i: () => video.style.filter = video.style.filter.includes('invert') ? 'grayscale(1) contrast(1.4)' : 'grayscale(1) invert(1) contrast(1.4)'
+    l: () => video.loop = !video.loop,
+    i: () => invert = !invert,
+    c: () => colour = !colour,
+    r: () => build(),
+    '+': () => resize(1.4),
+    '=': () => resize(1.4),
+    '-': () => resize(1 / 1.4)
   }
 
   const keys = e => {
     const key = e.key.toLowerCase()
     if (key === 'escape') return stop()
-    if (!url || !controls[key] || e.ctrlKey || e.metaKey) return
+    if (!media || !controls[key] || e.ctrlKey || e.metaKey) return
     e.preventDefault()
     e.stopPropagation()
     controls[key]()
   }
 
-  const play = blob => {
-    url = URL.createObjectURL(new Blob([blob], { type: 'video/mp4' }))
-    video.src = url
+  const fail = () => {
+    console.log('this site blocked the file, or your browser cannot open it')
+    stop()
+  }
+
+  const showImage = () => {
+    const img = new Image()
+    img.onload = () => load(img, img.naturalWidth, img.naturalHeight, 4000)
+    img.onerror = fail
+    img.src = url
+  }
+
+  const playVideo = () => {
+    video.onloadeddata = () => {
+      load(video, video.videoWidth, video.videoHeight, tiktok ? 900 : 1728)
+      loop()
+    }
     video.onended = stop
-    video.onloadedmetadata = fit
-    video.onerror = () => {
-      console.log('could not play that video')
-      stop()
-    }
+    video.onerror = fail
+    video.src = url
+    video.play()
+  }
+
+  const input = make('input')
+  input.type = 'file'
+  input.accept = 'video/*,image/*'
+  button.onclick = () => input.click()
+
+  input.onchange = () => {
+    const file = input.files[0]
+    if (!file) return
     button.remove()
-    draw()
-  }
-
-  const usePicker = () => {
-    const input = make('input')
-    input.type = 'file'
-    input.accept = 'video/*'
-    input.onchange = () => input.files[0] && play(input.files[0])
-    button.textContent = 'link blocked, pick the downloaded mp4'
-    button.onclick = () => input.click()
-    button.disabled = false
-  }
-
-  button.onclick = async () => {
-    const address = prompt('paste the github link to a bad apple mp4')
-    if (!address) return
-    const raw = address.trim().replace(/github\.com\/([^/]+\/[^/]+)\/(?:blob|raw)\//, 'raw.githubusercontent.com/$1/')
-    button.disabled = true
-    try {
-      const response = await fetch(raw)
-      if (!response.ok) throw response.status
-      const blob = await response.blob()
-      if (root.isConnected) play(blob)
-    } catch {
-      usePicker()
-    }
+    url = URL.createObjectURL(file)
+    file.type.startsWith('image/') ? showImage() : playVideo()
   }
 
   addEventListener('keydown', keys, true)
