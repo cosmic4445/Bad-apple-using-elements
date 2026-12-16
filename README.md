@@ -14,3 +14,6 @@ Step two: Click console
 Step three: Paste the "badapple.js" script into the console
 Step four: Make sure you have the bad apple video (or any) and select the mp4 file
 Step five: watch the magic work
+
+
+Update one: You can now use images.
