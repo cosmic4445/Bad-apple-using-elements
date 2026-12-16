@@ -1,6 +1,5 @@
 (() => {
-  const total = 1728
-  let cols, rows
+  let cols, rows, url
   const picks = 'img,svg,button,a,h1,h2,h3,input,label,li,p,span,td'
   const props = ['color', 'background-color', 'background-image', 'background-size', 'border', 'border-radius', 'font', 'fill', 'stroke', 'text-transform', 'object-fit', 'padding']
   const make = (tag, css, parent) => {
@@ -41,21 +40,21 @@
   const cells = []
 
   const button = make('button', 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 20px;font:16px sans-serif;background:#000;color:#fff;border:1px solid #fff;cursor:pointer', root)
-  button.textContent = 'pick bad apple video'
+  button.textContent = 'pick a video or image'
 
   const input = make('input')
   input.type = 'file'
-  input.accept = 'video/*'
+  input.accept = 'video/*,image/*'
   button.onclick = () => input.click()
 
   const video = make('video')
   const ctx = make('canvas').getContext('2d', { willReadFrequently: true })
   let frame, invert = false
 
-  const build = () => {
-    const ratio = video.videoWidth / video.videoHeight
-    cols = Math.round(Math.sqrt(total * ratio))
-    rows = Math.round(cols / ratio)
+  const build = (width, height, total) => {
+    const ratio = width / height
+    cols = Math.max(1, Math.round(Math.sqrt(total * ratio)))
+    rows = Math.max(1, Math.round(cols / ratio))
     ctx.canvas.width = cols
     ctx.canvas.height = rows
     stage.style.width = cols * cw + 'px'
@@ -94,7 +93,7 @@
   const stop = () => {
     cancelAnimationFrame(frame)
     video.pause()
-    URL.revokeObjectURL(video.src)
+    URL.revokeObjectURL(url)
     root.remove()
     removeEventListener('keydown', keys, true)
     removeEventListener('resize', fit)
@@ -105,17 +104,39 @@
     if (e.key === 'i') invert = !invert
   }
 
-  input.onchange = () => {
-    if (!input.files[0]) return
-    button.remove()
-    video.src = URL.createObjectURL(input.files[0])
-    video.onloadedmetadata = build
-    video.onended = stop
-    video.onerror = () => {
-      console.log('this site blocked the video, or the file is broken')
-      stop()
+  const fail = () => {
+    console.log('this site blocked the file, or your browser cannot open it')
+    stop()
+  }
+
+  const showImage = () => {
+    const img = new Image()
+    img.onload = () => {
+      build(img.naturalWidth, img.naturalHeight, 4000)
+      cells.forEach(cell => cell.style.visibility = 'visible')
+      const tint = make('canvas', 'position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;mix-blend-mode:multiply', stage)
+      tint.width = cols
+      tint.height = rows
+      tint.getContext('2d').drawImage(img, 0, 0, cols, rows)
     }
+    img.onerror = fail
+    img.src = url
+  }
+
+  const playVideo = () => {
+    video.onloadedmetadata = () => build(video.videoWidth, video.videoHeight, 1728)
+    video.onended = stop
+    video.onerror = fail
+    video.src = url
     video.play().then(draw)
+  }
+
+  input.onchange = () => {
+    const file = input.files[0]
+    if (!file) return
+    button.remove()
+    url = URL.createObjectURL(file)
+    file.type.startsWith('image/') ? showImage() : playVideo()
   }
 
   addEventListener('keydown', keys, true)
