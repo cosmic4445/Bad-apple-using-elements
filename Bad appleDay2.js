@@ -1,8 +1,7 @@
 (() => {
   let cols, rows, url, media, width, height, count, frame
   let invert = false, colour = false
-  const tiktok = location.hostname.endsWith('tiktok.com')
-  const picks = tiktok ? 'img' : 'img,svg,button,a,h1,h2,h3,input,label,li,p,span,td'
+  const picks = 'img,svg,button,a,h1,h2,h3,input,label,li,p,span,td'
   const props = ['color', 'background-color', 'background-image', 'background-size', 'border', 'border-radius', 'font', 'fill', 'stroke', 'text-transform', 'object-fit', 'padding']
   const make = (tag, css, parent) => {
     const el = document.createElement(tag)
@@ -18,7 +17,6 @@
 
   const parts = [...document.querySelectorAll(picks)].filter(el => {
     const r = el.getBoundingClientRect()
-    if (tiktok) return r.width > 60 && r.height > 60
     return r.width > 8 && r.height > 8 && r.width < 500 && r.height < 300
   }).slice(0, 250).map(el => {
     const r = el.getBoundingClientRect()
@@ -38,7 +36,7 @@
   if (!parts.length) return console.log('nothing to steal on this page')
 
   const root = make('div', `position:fixed;inset:0;z-index:2147483647;background:${bg};overflow:hidden`, document.documentElement)
-  const cw = tiktok ? 18 : 20, ch = tiktok ? 32 : 20
+  const cw = 20, ch = 20
   const stage = make('div', 'position:absolute;left:50%;top:50%', root)
   const cells = []
 
@@ -167,7 +165,7 @@
 
   const playVideo = () => {
     video.onloadeddata = () => {
-      load(video, video.videoWidth, video.videoHeight, tiktok ? 900 : 1728)
+      load(video, video.videoWidth, video.videoHeight, 1728)
       loop()
     }
     video.onended = stop
